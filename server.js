@@ -915,13 +915,26 @@ const DESTINATIONS = {
     { id: 'seine',    label: 'הסיין',        keys: ['סיין','נורמנדי'] },
     { id: 'douro',    label: 'הדאורו',       keys: ['דאורו','דואורו','פורטוגל'] },
     { id: 'other',    label: 'נהרות נוספים', keys: ['מקונג','לואר','ויטנאם'] },
+  ],
+  // קרוזים כשרים — קטגוריה עצמאית. יעד יחיד, כדי שהבוט יציג את כל הטיולים הכשרים מיד
+  kosher: [
+    { id: 'kosher',   label: 'קרוזים כשרים', keys: ['כשר'] },
   ]
 };
+
+// זיהוי בקשה לקרוז/טיול כשר לפי ניסוח מפורש. המילה "כשר" לבדה לא מספיקה:
+// לקוח ששואל "האוכל כשר?" על קרוז רגיל לא מחפש קטגוריה אחרת.
+const KOSHER_RE = /(?:קרוז|קרוזים|טיול|טיולים|שייט|הפלגה|הפלגות)\s+כשר(?:ים|ות)?/;
 
 // מזהה סוג ויעד לפי שם הטיול ותוכנו. הסוג נקבע ראשון — הוא מצמצם את החיפוש.
 function classifyTrip(name, content) {
   const hay = ((name || '') + ' ' + (content || '')).toLowerCase();
   const has = (w) => hay.includes(w.toLowerCase());
+
+  // כשר — לפי שם הטיול בלבד. תוכן הדף מזכיר "כשר" כמעט בכל טיול (אוכל), ולכן אינו קריטריון
+  if (/כשר/.test(name || '')) {
+    return { category: 'kosher', destination: 'kosher', destinationLabel: 'קרוזים כשרים' };
+  }
 
   // שייט נהרות מזוהה במפורש; כל השאר נחשב קרוז
   const isRiver = has('שייט נהר') || has('שייט על נהר') || has('ספינת נהר') ||
@@ -1203,6 +1216,7 @@ function detectContext(messages, choice) {
       const hit = (DESTINATIONS[cat] || []).find(d => d.label === choice.destination);
       if (hit) destId = hit.id;
     }
+    if (cat === 'kosher') return { track: 'sales', category: 'kosher', destination: 'kosher' };
     if (cat) return { track: 'sales', category: cat, destination: destId };
   }
 
@@ -1221,6 +1235,9 @@ function detectContext(messages, choice) {
                   has('שאלה על טיול שהזמנתי') || has('כבר סגרתי') ||
                   has('הטיול שלי') || has('הדרכון') || has('ביטול') || has('ההזמנה שלי');
   if (service) return { track: 'service' };
+
+  // קרוז כשר — קטגוריה נפרדת, בניסוח מפורש בלבד
+  if (KOSHER_RE.test(text)) return { track: 'sales', category: 'kosher', destination: 'kosher' };
 
   // סוג
   let category = null;
@@ -1278,12 +1295,13 @@ async function getAIResponse(phone, userMessage, systemPrompt, choice) {
 כך גם לגבי פרטי טיסות — אל תמסור מספרי טיסה או שעות.
 
 ## מסלול מכירות 🚢
-שלב 1 — שאל: "האם מעניין אותך קרוז בים או שייט נהרות באירופה?"
-שלב 2 — לפי הבחירה, הצג את היעדים:
+שלב 1 — שאל: "האם מעניין אותך קרוז בים, שייט נהרות באירופה, או קרוז כשר?"
+שלב 2 — לפי הבחירה, הצג את היעדים (בקרוז כשר אין יעדים לבחירה — עוברים ישר לשלב 3):
 קרוז בים:
 ${destList('cruise')}
 שייט נהרות:
 ${destList('river')}
+**קרוז כשר:** זו קטגוריה נפרדת. הצג מיד את כל הקרוזים הכשרים שבמאגר, עם תיאור קצר וקישור. אל תערבב איתם קרוזים או שייט נהרות רגילים, ואל תציע אותם למי שלא ביקש כשר.
 שלב 3 — **הצג מיד את הטיולים של אותו יעד**, עם תיאור קצר וקישור. אל תשאל שאלות סינון לפני כן — לא מאיפה יוצאים, לא באילו נמלים, לא איזה נוף. הלקוח בחר יעד; הראה לו מה יש.
 
 **אם אין טיולים ליעד שנבחר** — אל תאמר "אין לנו" ואל תציע יעד אחר. אמור בדיוק כך:
