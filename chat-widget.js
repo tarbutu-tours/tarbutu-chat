@@ -561,12 +561,21 @@
         choice.track = 'sales';
         stage = 'type';
         botSay('נהדר! מה מעניין אותך?');
-        setTimeout(function () { showOptions(['🚢 קרוז בים', '🛶 שייט נהרות באירופה']); }, 350);
+        setTimeout(function () { showOptions(['🚢 קרוז בים', '🛶 שייט נהרות באירופה', '✡️ קרוז כשר']); }, 350);
       }
       return;
     }
 
     if (stage === 'type') {
+      // קרוז כשר — אין בחירת יעד. עוברים ישר לשרת, והבוט מציג את הקרוזים הכשרים
+      if (label.indexOf('כשר') !== -1) {
+        choice.category = 'kosher';
+        choice.destination = null;
+        stage = 'free';
+        input.placeholder = 'כתוב הודעה...';
+        sendToBot('קרוז כשר');
+        return;
+      }
       stage = 'dest';
       const isRiver = label.indexOf('נהרות') !== -1;
       choice.category = isRiver ? 'river' : 'cruise';
