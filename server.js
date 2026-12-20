@@ -108,8 +108,22 @@ async function sendEmail(to, subject, html) {
 
 // ── Pipedrive ─────────────────────────────────────────────
 
+// שם מקור ההגעה בעברית, להצגה בדיל
+function trafficLabel(src) {
+  const map = {
+    'google-ads': 'גוגל אדס',
+    'google-organic': 'גוגל אורגני',
+    'facebook': 'פייסבוק',
+    'direct': 'ישיר',
+    'newsletter': 'ניוזלטר',
+  };
+  if (!src) return '';
+  return map[String(src).toLowerCase()] || String(src);
+}
+
 async function createPipedriveLead(name, phone, summary, opts = {}) {
   const source = opts.source || 'בוט';           // 'בוט' או 'וואטסאפ'
+  const arrival = trafficLabel(opts.traffic?.source);   // מקור ההגעה לאתר, בעברית
   const ownerId = opts.ownerId || null;          // מזהה הנציג בפייפדרייב
   try {
     // אדם — אם כבר קיים לפי הטלפון, לא מכפילים
@@ -148,7 +162,8 @@ async function createPipedriveLead(name, phone, summary, opts = {}) {
     // דיל חדש רק אם אין דיל פתוח
     if (!dealId) {
       const dealBody = {
-        title: `פנייה מ${source} — ${name}`,
+        // הכותרת נראית ברשימת הדילים: "פנייה מבוט — שם | גוגל אדס"
+        title: `פנייה מ${source} — ${name}${arrival ? ' | ' + arrival : ''}`,
         stage_id: PIPEDRIVE_STAGE_ID,
         person_id: personId,
         '862b7d3afb751251d1d3dee296f39949da0ca889': 298,
@@ -162,9 +177,19 @@ async function createPipedriveLead(name, phone, summary, opts = {}) {
     }
 
     if (dealId && summary) {
+      // מקור ההגעה לאתר — מאיפה הלקוח הגיע לפני שלחץ על הבוט
+      const t = opts.traffic || {};
+      const trafficLines = [];
+      if (t.source)   trafficLines.push(`מקור הגעה לאתר: ${arrival}`);
+      if (t.medium)   trafficLines.push(`סוג תנועה: ${t.medium}`);
+      if (t.campaign) trafficLines.push(`קמפיין: ${t.campaign}`);
+      if (t.gclid)    trafficLines.push('הגיע ממודעת גוגל אדס (gclid קיים)');
+      if (t.landing)  trafficLines.push(`עמוד נחיתה: ${t.landing}`);
+      const trafficBlock = trafficLines.length ? trafficLines.join('\n') + '\n\n' : '';
+
       await axios.post(
         `https://api.pipedrive.com/v1/notes?api_token=${PIPEDRIVE_TOKEN}`,
-        { content: `מקור: ${source} — תרבותו\n\n${summary}`, deal_id: dealId }
+        { content: `מקור: ${source} — תרבותו\n${trafficBlock}${summary}`, deal_id: dealId }
       );
     }
     console.log(`[Pipedrive] דיל ${dealId} נוצר עבור ${name} ${phone} (${source})`);
@@ -1261,7 +1286,7 @@ function detectContext(messages, choice) {
   return { track: 'sales', category, destination };
 }
 
-async function getAIResponse(phone, userMessage, systemPrompt, choice) {
+async function getAIResponse(phone, userMessage, systemPrompt, choice, trafficIn) {
   console.log('[AI] Request from', phone, ':', userMessage.slice(0, 50));
   const conv = await getConversation(phone);
   const history = conv?.messages || [];
@@ -1441,7 +1466,16 @@ ${kb}`;
     if (isService) {
       createMondayItem(detectedName, detectedPhone, summary).catch(console.error);
     } else {
-      createPipedriveLead(detectedName, detectedPhone, summary, { source: 'בוט' }).catch(console.error);
+      // המקור נשמר על השיחה ברגע שהלקוח פתח את הבוט (/api/chat)
+      const tin = trafficIn || {};
+      const traffic = {
+        source:   conv?.traffic_source   || tin.source,
+        medium:   conv?.traffic_medium   || tin.medium,
+        campaign: conv?.traffic_campaign || tin.campaign,
+        gclid:    conv?.traffic_gclid    || tin.gclid,
+        landing:  conv?.landing_page     || tin.landing,
+      };
+      createPipedriveLead(detectedName, detectedPhone, summary, { source: 'בוט', traffic }).catch(console.error);
     }
   }
   
@@ -2656,7 +2690,7 @@ app.post('/api/chat', async (req, res) => {
       return res.json({ reply: null, message: null, agentHandling: true });
     }
 
-    const reply = await getAIResponse(phoneId, message, systemPrompt, choice);
+    const reply = await getAIResponse(phoneId, message, systemPrompt, choice, traffic);
 
     // מקור ההגעה — נשמר פעם אחת לשיחה, למדידת קמפיינים
     if (traffic && (traffic.source || traffic.campaign || traffic.gclid)) {

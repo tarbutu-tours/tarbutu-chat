@@ -31,7 +31,11 @@
         else if (!/tarbutu/.test(src.referrer)) src.source = src.referrer;
       }
       if (!src.source && !src.referrer) src.source = 'direct';
-      if (src.gclid && !src.medium) src.medium = 'cpc';
+      // מודעת גוגל אדס — gclid גובר, כדי שלא יירשם בטעות כ"גוגל אורגני"
+      if (src.gclid) {
+        if (!q.get('utm_source') || src.source === 'google-organic') src.source = 'google-ads';
+        if (!src.medium) src.medium = 'cpc';
+      }
 
       sessionStorage.setItem('tarbutu_src', JSON.stringify(src));
       return src;
