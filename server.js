@@ -121,6 +121,30 @@ function trafficLabel(src) {
   return map[String(src).toLowerCase()] || String(src);
 }
 
+// מחפש את מזהה האפשרות בשדה "מקור הגעה" לפי השם (למשל "בוט-גוגל אדס").
+// האפשרויות נטענות מ-Pipedrive ונשמרות 10 דקות. אם אין התאמה — מחזיר null והקוד חוזר ל"בוט".
+const SOURCE_FIELD_KEY = '862b7d3afb751251d1d3dee296f39949da0ca889';
+let _sourceOptions = null;
+let _sourceOptionsAt = 0;
+const _normLabel = (s) => String(s || '').replace(/[\s\-–—]/g, '');
+
+async function getSourceOptionId(label) {
+  try {
+    if (!_sourceOptions || Date.now() - _sourceOptionsAt > 10 * 60 * 1000) {
+      const r = await axios.get(`https://api.pipedrive.com/v1/dealFields?limit=500&api_token=${PIPEDRIVE_TOKEN}`);
+      const f = (r.data?.data || []).find(x => x.key === SOURCE_FIELD_KEY);
+      _sourceOptions = f?.options || [];
+      _sourceOptionsAt = Date.now();
+    }
+    const o = _sourceOptions.find(x => _normLabel(x.label) === _normLabel(label));
+    if (!o) console.warn('[Pipedrive] אין אפשרות "' + label + '" בשדה מקור הגעה — נרשם "בוט"');
+    return o?.id || null;
+  } catch (e) {
+    console.error('[Pipedrive] שגיאה בטעינת אפשרויות מקור הגעה:', e.message);
+    return null;
+  }
+}
+
 async function createPipedriveLead(name, phone, summary, opts = {}) {
   const source = opts.source || 'בוט';           // 'בוט' או 'וואטסאפ'
   const arrival = trafficLabel(opts.traffic?.source);   // מקור ההגעה לאתר, בעברית
@@ -162,11 +186,12 @@ async function createPipedriveLead(name, phone, summary, opts = {}) {
     // דיל חדש רק אם אין דיל פתוח
     if (!dealId) {
       const dealBody = {
-        // הכותרת נראית ברשימת הדילים: "פנייה מבוט — שם | גוגל אדס"
-        title: `פנייה מ${source} — ${name}${arrival ? ' | ' + arrival : ''}`,
+        title: `פנייה מ${source} — ${name}`,
         stage_id: PIPEDRIVE_STAGE_ID,
         person_id: personId,
-        '862b7d3afb751251d1d3dee296f39949da0ca889': 298,
+        // שדה "מקור הגעה": "בוט-גוגל אדס" וכו' אם האפשרות קיימת ב-Pipedrive, אחרת "בוט" (298)
+        '862b7d3afb751251d1d3dee296f39949da0ca889':
+          (source === 'בוט' && arrival ? await getSourceOptionId('בוט-' + arrival) : null) || 298,
       };
       if (ownerId) dealBody.user_id = ownerId;
 
