@@ -109,7 +109,9 @@ async function sendEmail(to, subject, html) {
 // ── Pipedrive ─────────────────────────────────────────────
 
 // שם מקור ההגעה בעברית, להצגה בדיל
-function trafficLabel(src) {
+function trafficLabel(src, medium) {
+  // קישורי הניוזלטר: utm_source=Email&utm_medium=Newsletter
+  if (/newsletter/i.test(medium || '') || /^(email|newsletter)$/i.test(src || '')) return 'ניוזלטר';
   const map = {
     'google-ads': 'גוגל אדס',
     'google-organic': 'גוגל אורגני',
@@ -147,7 +149,7 @@ async function getSourceOptionId(label) {
 
 async function createPipedriveLead(name, phone, summary, opts = {}) {
   const source = opts.source || 'בוט';           // 'בוט' או 'וואטסאפ'
-  const arrival = trafficLabel(opts.traffic?.source);   // מקור ההגעה לאתר, בעברית
+  const arrival = trafficLabel(opts.traffic?.source, opts.traffic?.medium);   // מקור ההגעה לאתר, בעברית
   const ownerId = opts.ownerId || null;          // מזהה הנציג בפייפדרייב
   try {
     // אדם — אם כבר קיים לפי הטלפון, לא מכפילים
