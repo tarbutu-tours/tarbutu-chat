@@ -201,6 +201,27 @@ async function createPipedriveLead(name, phone, summary, opts = {}) {
         `https://api.pipedrive.com/v1/deals?api_token=${PIPEDRIVE_TOKEN}`, dealBody
       );
       dealId = dealRes.data.data?.id;
+
+      // משימה להיום בדיל חדש מהבוט — כדי שהכרטיס לא יישאר צהוב (בלי פעילות מתוכננת)
+      // והנציג יראה אותו ברשימת המשימות. הבעלים של המשימה הוא בעל הדיל (יניב דניאל).
+      if (dealId && source === 'בוט') {
+        try {
+          const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Jerusalem' });   // YYYY-MM-DD
+          const ownerOfDeal = dealRes.data.data?.user_id?.id || dealRes.data.data?.user_id || ownerId || undefined;
+          await axios.post(`https://api.pipedrive.com/v1/activities?api_token=${PIPEDRIVE_TOKEN}`, {
+            subject: `לחזור ללקוח מהבוט — ${name}`,
+            type: 'task',
+            due_date: today,
+            deal_id: dealId,
+            person_id: personId || undefined,
+            user_id: ownerOfDeal,
+            note: phone ? `טלפון: ${phone}` : undefined,
+          });
+          console.log(`[Pipedrive] נוצרה משימה להיום בדיל ${dealId}`);
+        } catch (actErr) {
+          console.error('[Pipedrive] יצירת משימה נכשלה:', actErr.response?.data || actErr.message);
+        }
+      }
     }
 
     if (dealId && summary) {
